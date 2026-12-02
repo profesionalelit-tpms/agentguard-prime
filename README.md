@@ -1,4 +1,10 @@
+![AgentGuard Prime — banner Matrix](docs/banner-matrix.jpg)
+
 # AgentGuard Prime
+
+> **El guardián entre el agente y sus herramientas.** Plano de control de
+> seguridad para agentes de IA, núcleo distribuido para retail y SaaS
+> multi-tenant — en una sola plataforma.
 
 Una sola plataforma que combina tres proyectos de nivel senior:
 
