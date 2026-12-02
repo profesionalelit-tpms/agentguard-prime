@@ -1,0 +1,11 @@
+# Gateway AgentGuard Prime — dependencias fijadas (Fase 2)
+fastapi==0.165.0
+uvicorn==0.55.0
+pyjwt==2.15.1
+cryptography==51.0.0
+httpx==0.29.0
+# Observabilidad (Fase 9, ADR-0014/ADR-0049): OpenTelemetry + Prometheus.
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-grpc==1.45.3
+prometheus-client==0.23.1
