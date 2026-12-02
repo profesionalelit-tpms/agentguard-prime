@@ -1,4 +1,4 @@
-![AgentGuard Prime — banner Matrix](docs/banner-matrix.jpg)
+![AgentGuard Prime — banner](https://raw.githubusercontent.com/ronnybuendiamachuca-create/agentguard-prime/main/docs/banner-matrix.jpg)
 
 ![Tests](https://img.shields.io/badge/tests-989%20passed-brightgreen)
 ![Cobertura](https://img.shields.io/badge/cobertura-85.87%25-brightgreen)
