@@ -1,0 +1,50 @@
+model
+  schema 1.1
+
+# Modelo de autorización ReBAC (Fase 8, ADR-0043). Es el modelo que
+# corre en el sidecar OpenFGA de producción (docker-compose.yml) y
+# el que espeja el enforcer en proceso (gateway/authorization).
+# La pregunta que responde es siempre:
+# "¿puede este agente hacer esta acción sobre este recurso de este
+# tenant?" — y el gateway exige que OPA (política general) Y OpenFGA
+# (relación concreta) permitan; si OpenFGA no responde, fail-closed.
+
+type agent
+  relations
+    # El supervisor de un agente: hereda sus permisos de invocación
+    # (can_invoke de tool acepta agent#supervisor).
+    define supervisor: [agent]
+    # Tenant al que pertenece el agente.
+    define member_of: [tenant]
+
+type tenant
+  relations
+    define member: [agent]
+    define admin: [agent]
+    define owner: [agent]
+
+type tool
+  relations
+    # Tenant dueño de la herramienta.
+    define owner: [tenant]
+    # Quién puede invocar la herramienta: el agente directo o su
+    # supervisor (delegación por supervisión).
+    define can_invoke: [agent, agent#supervisor]
+
+type resource
+  relations
+    # Tenant dueño del recurso concreto (pedido, documento, tienda).
+    define owner: [tenant]
+    # Recurso padre (p. ej. una tienda contiene pedidos).
+    define parent: [resource]
+    # Lectura: el agente directo, su supervisor o cualquier miembro
+    # del tenant dueño.
+    define can_read: [agent, agent#supervisor, tenant#member]
+    # Escritura: solo el agente directo o su supervisor.
+    define can_write: [agent, agent#supervisor]
+
+type session
+  relations
+    # Sesión de trabajo de un agente en un tenant.
+    define agent: [agent]
+    define tenant: [tenant]
