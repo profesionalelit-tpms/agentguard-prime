@@ -1,0 +1,125 @@
+# AgentGuard Prime — CI (Fase 11).
+#
+# Corre en GitHub tal cual, sin secretos reales: solo actions públicas
+# con versión fijada y Python 3.12 (la versión del proyecto; ver
+# README, sección "Tests"). No hay pasos que necesiten credenciales,
+# tokens ni llaves: el job de firma de imagen está desactivado
+# (ver abajo) hasta que el proyecto tenga imagen que firmar.
+#
+# Disparadores sin filtro de rama a propósito: el nombre de la rama
+# por defecto del repo en GitHub no se asume aquí (main/master).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  # Mínimo por defecto para todos los jobs; el job de cosign (si se
+  # activa) pide su propio `id-token: write` (ver su comentario).
+  contents: read
+
+jobs:
+  lint:
+    name: lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Versión fijada: la validada localmente en la Fase 11.
+      - run: pip install ruff==0.17.6
+      - run: ruff check .
+
+  tests:
+    name: tests + cobertura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # requirements-dev.txt trae pytest + hypothesis (fijados);
+      # pytest-cov NO está en ningún requirements del proyecto, por
+      # eso se instala aparte (misma versión que usa el venv local;
+      # ver README, sección "Tests": `pip install ... pytest
+      # pytest-cov`).
+      - run: pip install -r gateway/requirements.txt -r requirements-dev.txt pytest-cov==6.3.0
+      # Umbral mínimo 80%: falla si la cobertura del paquete gateway
+      # baja. Cobertura medida en la Fase 11: 86%.
+      - run: pytest tests/ -q --cov=gateway --cov-report=term-missing --cov-fail-under=80
+
+  pip-audit:
+    name: escaneo de dependencias (pip-audit)
+    runs-on: ubuntu-latest
+    # Deuda cerrada en la Fase 12 (ADR-0056): pyjwt subió de 2.10.1
+    # (22 hallazgos: PYSEC-2025-183, PYSEC-2026-120,
+    # PYSEC-2026-175/176/177/178/179, PYSEC-2026-4140/4141/4144/
+    # 4145/4147/4148/4149/4152/4183, GHSA-pxh4-856f-4h89) a
+    # pyjwt==2.15.1, y pip-audit 2.10.1 local ya no encuentra nada
+    # en gateway/requirements.txt ni en requirements-dev.txt.
+    #
+    # Cierre de la Fase 12 (ADR-0057): el día de la subida llegó y
+    # se quitó `continue-on-error` — el job escanea EXACTAMENTE
+    # los dos archivos ya verificados limpios en local
+    # (gateway/requirements.txt + requirements-dev.txt), así que
+    # el escaneo vuelve a ser bloqueante: un hallazgo futuro
+    # rompe el build hasta que se cierre o se documente.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r gateway/requirements.txt -r requirements-dev.txt
+
+  sbom:
+    name: SBOM (Syft, SPDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Instalación oficial de Syft (anchore/syft). Comando validado
+      # localmente en la Fase 11 con Syft v1.57.2: `syft scan dir:.`
+      # genera SPDX 2.3 (85 paquetes en este repo). `packages` es el
+      # nombre viejo del subcomando y está deprecado: usar `scan`.
+      - name: Instalar Syft
+        run: curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+      - name: Generar SBOM (SPDX JSON)
+        run: syft scan dir:. -o spdx-json=sbom.spdx.json
+      - name: Publicar SBOM como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-spdx
+          path: sbom.spdx.json
+          retention-days: 30
+
+  cosign:
+    name: firma de imagen (cosign, DESACTIVADO)
+    # DESACTIVADO a propósito (`if: false`): hoy no hay ninguna
+    # imagen que firmar — este workflow no construye ni publica
+    # imágenes (no hay Dockerfile de gateway en la CI ni registro
+    # de destino). Activarlo sin imagen solo rompería el build.
+    #
+    # Cómo activarlo cuando el proyecto publique una imagen:
+    #   1. Quitar el `if: false` de este job.
+    #   2. Añadir antes un job que construya la imagen y la suba a
+    #      un registro (p. ej. ghcr.io) con docker/build-push-action.
+    #   3. Dar a este job el permiso `id-token: write` (firma
+    #      keyless con cosign: OIDC de GitHub, sin guardar ninguna
+    #      llave en secretos) y `packages: write` si la imagen vive
+    #      en ghcr.io.
+    #   4. Instalar cosign con sigstore/cosign-installer y firmar:
+    #      `cosign sign --yes <registro>/<imagen>@<digest>`.
+    # No inventar ni pedir secretos: la firma keyless no usa
+    # secreto alguno; si algún día se usa una llave cosign clásica,
+    # esa llave SÍ iría como secreto de repo y este comentario
+    # habría que actualizarlo.
+    if: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - run: 'echo "Firma de imagen desactivada: no hay imagen que firmar (ver comentario del job)."'
+      
