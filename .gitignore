@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Docker / entorno
+.env
+*.log
+*.db
+retail-data.db
+retail-data/
+
+# Facturación (Fase 9): ledger local y datos de Stripe mock, nunca en el repo.
+billing-data/
+
+# Auditoría (Fase 5): el ledger por tenant vive aquí por defecto.
+audit-data/
+
+# Auditoría (Fase 5): datos append-only y claves de firma, nunca en el repo.
+audit-data/
+audit-keys/
+
+# Demo (Fase 11): generados al grabar el vídeo — frames, ledger y
+# claves de laboratorio de la demo, base local y logs. El vídeo
+# demo/demo.mp4 se sube a mano, no va en el repo por git.
+demo/frames/
+demo/audit-data/
+demo/audit-keys/
+demo/retail-data.db
+demo/*.log
+
+# Editores
+.vscode/
+.idea/
+*.swp
