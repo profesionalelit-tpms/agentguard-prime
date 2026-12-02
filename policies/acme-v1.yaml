@@ -1,0 +1,82 @@
+# Políticas del tenant "acme" (AgentGuard Prime, Fase 3).
+#
+# Este archivo es la única cara para escribir políticas (ADR-0004): se
+# valida contra el esquema de gateway/policies/schema.py y se compila
+# a policies/agentguard.rego con `python -m gateway.policies.cli`.
+# Rego queda escondido: si el esquema no expresa algo, se amplía el
+# esquema, no se baja a Rego.
+#
+# Modo "observe": las decisiones se registran pero el gateway todavía
+# no bloquea por política (el bloqueo llega con el modo "enforce").
+# El evaluador Python y el Rego generado deciden igual en ambos modos;
+# es el gateway quien decide si la decisión se aplica o solo se observa.
+
+version: 1
+tenant: acme
+mode: observe
+rules:
+  # El agente de ventas puede usar `echo` (herramienta de pruebas, sin
+  # datos sensibles) sin pedir permiso a nadie.
+  - id: ventas-echo
+    agent: agente-ventas
+    tool: echo
+    resource: "*"
+    effect: allow
+    description: "El agente de ventas puede usar echo libremente."
+
+  # `read_file` es la herramienta sensible del registro (registry.py):
+  # lee archivos y es la primera que pide aprobación humana antes de
+  # ejecutarse. Decisión del dueño: ningún agente la ejecuta solo, ni
+  # siquiera en modo observe, sin que un humano lo apruebe.
+  - id: ventas-readfile-aprobacion
+    agent: agente-ventas
+    tool: read_file
+    resource: "*"
+    effect: allow
+    require_approval: true
+    description: "read_file es sensible: exige aprobación humana."
+
+  # Herramientas retail (Fase 7): el agente de ventas opera la
+  # tienda a través del gateway. Crear pedidos y consultar stock o
+  # pedidos son operaciones rutinarias; enviar un pedido despacha
+  # mercancía, así que es sensible y exige aprobación humana como
+  # read_file.
+  - id: ventas-crear-pedido
+    agent: agente-ventas
+    tool: crear_pedido
+    resource: "*"
+    effect: allow
+    description: "El agente de ventas puede crear pedidos (checkout completo)."
+
+  - id: ventas-consultar-stock
+    agent: agente-ventas
+    tool: consultar_stock
+    resource: "*"
+    effect: allow
+    description: "El agente de ventas puede consultar el stock."
+
+  - id: ventas-consultar-pedido
+    agent: agente-ventas
+    tool: consultar_pedido
+    resource: "*"
+    effect: allow
+    description: "El agente de ventas puede consultar el estado de un pedido."
+
+  - id: ventas-enviar-pedido
+    agent: agente-ventas
+    tool: enviar_pedido
+    resource: "*"
+    effect: allow
+    require_approval: true
+    description: "enviar_pedido es sensible: despacha mercancía, exige aprobación humana."
+
+  # NOTA (decisión de diseño, Fase 3): la especificación pedía aquí
+  # una tercera regla `denegar-lo-demas` (deny con agente, herramienta
+  # y recurso `*`) como cierre explícito y redundante con el
+  # default-deny. NO se incluye, porque bajo la semántica exacta del
+  # evaluador (deny gana sobre allow) una deny `*`/`*`/`*` haría sombra
+  # a las dos reglas allow de arriba y denegaría también `echo` y
+  # `read_file`: dejaría de ser redundante y pasaría a denegarlo todo.
+  # El default-deny del evaluador (y del Rego generado: `default allow
+  # = false`) ya cubre "todo lo demás", así que el cierre explícito
+  # queda documentado aquí en vez de escrito como regla.

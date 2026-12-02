@@ -1,0 +1,325 @@
+# AgentGuard Prime — Fase 4
+# Levanta el gateway, un servidor MCP de pruebas (mock) y el sidecar OPA.
+# Uso:  docker compose up --build
+# El gateway queda en http://localhost:8000  (/health, /version, /auth/token, /tools, /mcp)
+# El mock MCP queda en http://localhost:8081  (/health, POST /mcp)
+# OPA queda en http://localhost:8181  (sidecar de políticas, ver nota abajo)
+#
+# NOTA (Fase 3): el sidecar OPA NO se ha validado aquí (sin Docker en
+# el entorno de construcción). En el laboratorio el que evalúa las
+# políticas es el evaluador Python espejo de Rego
+# (gateway/policies/evaluator.py, ADR-0022); OPA_URL está provisionada
+# para el PDP de producción (ADR-0004) y el gateway todavía no la
+# consume. Al validar con Docker hay que comprobar que OPA y el
+# evaluador Python deciden igual sobre el mismo bundle.
+
+services:
+  gateway:
+    build:
+      context: ./gateway
+    container_name: agentguard-gateway
+    environment:
+      - AGENTGUARD_VERSION=${AGENTGUARD_VERSION:-0.1.0}
+      - AGENTGUARD_MODE=${AGENTGUARD_MODE:-observe}
+      - AGENTGUARD_LAB_ISSUER=${AGENTGUARD_LAB_ISSUER:-1}
+      - AGENTGUARD_TOKEN_TTL_SECONDS=${AGENTGUARD_TOKEN_TTL_SECONDS:-900}
+      - AGENTGUARD_RATE_LIMIT_PER_MINUTE=${AGENTGUARD_RATE_LIMIT_PER_MINUTE:-60}
+      - AGENTGUARD_TENANT_RATE_LIMIT_PER_MINUTE=${AGENTGUARD_TENANT_RATE_LIMIT_PER_MINUTE:-600}
+      - OPENFGA_URL=http://openfga:8080
+      - AGENTGUARD_ED25519_PRIVATE_KEY_PEM=${AGENTGUARD_ED25519_PRIVATE_KEY_PEM:-}
+      - AGENTGUARD_POLICIES_DIR=/policies
+      - OPA_URL=http://opa:8181
+      - MOCK_MCP_URL=http://mock-mcp:8081
+      # Retail (Fase 7): el gateway verifica el pin contra
+      # retail-mcp y el sandbox ejecuta ahí las herramientas
+      # retail con el token interno como credencial.
+      - RETAIL_MCP_URL=http://retail-mcp:8082
+      # Observabilidad (Fase 9, ADR-0014): el gateway exporta trazas,
+      # metricas y logs por OTLP al stack otel-lgtm (perfil
+      # observability). Sin el stack, el exporter no responde y el
+      # SDK debe degradar en silencio (sin bloquear peticiones);
+      # validar con Docker que el gateway arranca con y sin el stack.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4317
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_SERVICE_NAME=agentguard-gateway
+      - OTEL_TRACES_EXPORTER=otlp
+      - OTEL_METRICS_EXPORTER=otlp
+      - OTEL_LOGS_EXPORTER=otlp
+      - OTEL_RESOURCE_ATTRIBUTES=service.namespace=agentguard,deployment.environment=lab
+      # Toxiproxy (Fase 9, ADR-0014): URL de la API para los scripts
+      # de caos de chaos/; el gateway no la usa en el camino normal.
+      - TOXIPROXY_URL=http://toxiproxy:8474
+      - RETAIL_INTERNAL_TOKEN=${RETAIL_INTERNAL_TOKEN:-}
+      # Sandbox (Fase 4, ADR-0011): ejecución efímera de la llamada
+      # aprobada. AGENTGUARD_SANDBOX=0 desactiva el sandbox y vuelve
+      # al reenvío HTTP al mock (camino inseguro, solo laboratorio).
+      - AGENTGUARD_SANDBOX=${AGENTGUARD_SANDBOX:-1}
+      - AGENTGUARD_SANDBOX_RUNTIME=${AGENTGUARD_SANDBOX_RUNTIME:-auto}
+      - AGENTGUARD_SANDBOX_IMAGE=${AGENTGUARD_SANDBOX_IMAGE:-python:3.12-slim}
+      - AGENTGUARD_SANDBOX_TIMEOUT_SECONDS=${AGENTGUARD_SANDBOX_TIMEOUT_SECONDS:-10}
+      - AGENTGUARD_SANDBOX_CPUS=${AGENTGUARD_SANDBOX_CPUS:-0.5}
+      - AGENTGUARD_SANDBOX_MEMORY_MB=${AGENTGUARD_SANDBOX_MEMORY_MB:-256}
+      - AGENTGUARD_SANDBOX_PIDS=${AGENTGUARD_SANDBOX_PIDS:-64}
+      - AGENTGUARD_SANDBOX_GVISOR=${AGENTGUARD_SANDBOX_GVISOR:-0}
+      - AGENTGUARD_SANDBOX_EGRESS_ALLOWLIST=${AGENTGUARD_SANDBOX_EGRESS_ALLOWLIST:-retail-mcp}
+      - AGENTGUARD_SANDBOX_EGRESS_PROXY=${AGENTGUARD_SANDBOX_EGRESS_PROXY:-}
+      # Auditoría (Fase 5, ADR-0028/ADR-0032): ledger por tenant en
+      # /var/lib/agentguard/audit (volumen ./audit-data del host).
+      # AGENTGUARD_AUDIT_KEYS_DIR apunta al directorio con las
+      # claves Ed25519 por tenant (<tenant>.pem); vacío = claves
+      # efímeras en memoria (solo laboratorio). Rekor apagado por
+      # defecto (AGENTGUARD_AUDIT_REKOR=0, ADR-0030).
+      - AGENTGUARD_AUDIT_DIR=/var/lib/agentguard/audit
+      - AGENTGUARD_AUDIT_BATCH_SIZE=${AGENTGUARD_AUDIT_BATCH_SIZE:-10}
+      - AGENTGUARD_AUDIT_KEYS_DIR=${AGENTGUARD_AUDIT_KEYS_DIR:-}
+      - AGENTGUARD_AUDIT_REKOR=${AGENTGUARD_AUDIT_REKOR:-0}
+      # Facturación por uso (Fase 8, ADR-0044): ledger local
+      # append-only en /var/lib/agentguard/billing (volumen
+      # ./billing-data del host). Sin el volumen, el ledger iría
+      # a la ruta por defecto dentro del contenedor y se perdería
+      # al recrearlo, igual que le pasaría a la auditoría sin su
+      # volumen. Los precios van por defecto (ver .env.example);
+      # el mock de Stripe no necesita claves.
+      - AGENTGUARD_BILLING_DB_PATH=/var/lib/agentguard/billing/usage.db
+    volumes:
+      # La imagen del gateway solo trae gateway/: las políticas se
+      # montan aquí para que AGENTGUARD_POLICIES_DIR=/policies exista.
+      - ./policies:/policies:ro
+      # Auditoría (Fase 5): el ledger por tenant (<tenant>.jsonl)
+      # vive en este volumen. SIN VALIDAR con Docker en este
+      # entorno: al validar el compose hay que comprobar que el
+      # gateway escribe en /var/lib/agentguard/audit y que el
+      # verificador encuentra los archivos en ./audit-data del host.
+      - ./audit-data:/var/lib/agentguard/audit
+      # Facturación (Fase 8, ADR-0044): el ledger de uso
+      # (usage.db) vive en este volumen; sin él se perdería al
+      # recrear el contenedor.
+      - ./billing-data:/var/lib/agentguard/billing
+      # Socket de Docker para que el gateway cree los contenedores
+      # del sandbox (Fase 4). RIESGO CONOCIDO del laboratorio:
+      # quien controla el socket de Docker controla el host
+      # (equivale a root en la máquina Docker). En producción el
+      # sandboxer debe ser un servicio aparte con un proxy de
+      # socket restringido (solo crear/borrar contenedores de una
+      # imagen fijada, sin montar el socket entero en el gateway).
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    depends_on:
+      mock-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  mock-mcp:
+    build:
+      context: ./mock-mcp
+    container_name: agentguard-mock-mcp
+    environment:
+      - AGENTGUARD_VERSION=${AGENTGUARD_VERSION:-0.1.0}
+    ports:
+      - "${MOCK_MCP_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Retail MCP (Fase 7): checkout real de la tienda sobre el núcleo
+  # retail (event store sqlite, saga). SIN VALIDAR con Docker en
+  # este entorno: al validar el compose hay que comprobar que el
+  # gateway verifica el pin contra este servicio, que el sandbox
+  # llega a él con el token interno y que la base persiste en
+  # ./retail-data del host. El contexto de build es la raíz del
+  # repo porque el Dockerfile copia también el paquete retail/.
+  retail-mcp:
+    build:
+      context: .
+      dockerfile: retail-mcp/Dockerfile
+    container_name: agentguard-retail-mcp
+    environment:
+      - AGENTGUARD_VERSION=${AGENTGUARD_VERSION:-0.1.0}
+      - RETAIL_DB_PATH=/data/retail.db
+      # Tenant por defecto que sirve esta instancia (Fase 9,
+      # ADR-0048): retail-mcp es MULTI-TENANT con una sola
+      # instancia — un store por tenant (``<stem>-<tenant>.db``
+      # en /data, o en memoria si no hay ruta) — y el tenant de
+      # cada llamada llega en el header X-Retail-Tenant (lo pone
+      # el gateway desde el JWT verificado). RETAIL_TENANT ya NO
+      # es "la instancia es de un tenant": es solo el tenant por
+      # defecto (el de app.state.runner y app.state.tenant) y el
+      # dueño de la base de RETAIL_DB_PATH. Un despliegue con dos
+      # tiendas ya NO necesita dos instancias.
+      - RETAIL_TENANT=${RETAIL_TENANT:-acme}
+      # Observabilidad (Fase 9, ADR-0014): mismo stack OTLP que el
+      # gateway; el nombre de servicio distingue sus trazas/metricas.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4317
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_SERVICE_NAME=agentguard-retail-mcp
+      - OTEL_TRACES_EXPORTER=otlp
+      - OTEL_METRICS_EXPORTER=otlp
+      - OTEL_LOGS_EXPORTER=otlp
+      - OTEL_RESOURCE_ATTRIBUTES=service.namespace=agentguard,deployment.environment=lab
+      - RETAIL_INTERNAL_TOKEN=${RETAIL_INTERNAL_TOKEN:-}
+    volumes:
+      - ./retail-data:/data
+    ports:
+      - "${RETAIL_MCP_PORT:-8082}:8082"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8082/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # PostgreSQL (Fase 7, ADR-0009): el esquema de producción del
+  # event store vive en retail/schema_postgres.sql. SIN VALIDAR con
+  # Docker en este entorno: el núcleo retail todavía corre sobre
+  # sqlite y ningún servicio se conecta aún a este Postgres; al
+  # validar el compose hay que comprobar que arranca con estas
+  # credenciales y que el esquema carga.
+  postgres:
+    image: postgres:16-alpine
+    container_name: agentguard-postgres
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-agentguard}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-agentguard-dev}
+      - POSTGRES_DB=${POSTGRES_DB:-agentguard}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentguard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # NATS JetStream (Fase 7, ADR-0008/ADR-0009): el bus de
+  # producción del núcleo retail. SIN VALIDAR con Docker en este
+  # entorno: el relay todavía usa el bus en memoria y ningún
+  # servicio se conecta aún a este NATS; al validar el compose hay
+  # que comprobar que JetStream arranca y que el relay publica.
+  nats:
+    image: nats:2.10-jetstream
+    container_name: agentguard-nats
+    command: ["-js"]
+    ports:
+      - "${NATS_PORT:-4222}:4222"
+      - "${NATS_HTTP_PORT:-8222}:8222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Sidecar OPA (Fase 3, ADR-0004): sirve las políticas compiladas.
+  # SIN VALIDAR con Docker en este entorno; el gateway no depende de
+  # él (evalúa con el espejo Python) y no se pone depends_on.
+  opa:
+    image: openpolicyagent/opa:latest
+    container_name: agentguard-opa
+    command: ["run", "--server", "--addr", ":8181", "/policies"]
+    volumes:
+      - ./policies:/policies:ro
+    ports:
+      - "${OPA_PORT:-8181}:8181"
+    # La imagen oficial de OPA no trae shell ni cliente HTTP, así que
+    # el healthcheck solo comprueba que el binario responde; la sonda
+    # HTTP a /health queda pendiente de validar con Docker.
+    healthcheck:
+      test: ["CMD", "/opa", "version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Sidecar OpenFGA (Fase 8, ADR-0043): autorización ReBAC.
+  # SIN VALIDAR con Docker en este entorno; el gateway no depende de
+  # él (evalúa con el enforcer en proceso, mismo modelo y semántica)
+  # y no se pone depends_on. El modelo vive en
+  # gateway/authorization/model.fga: al validar con Docker hay que
+  # crear el store y cargar el modelo vía API (el sidecar no lo lee
+  # de un archivo al arrancar) y comprobar que el gateway puede
+  # consultarlo en OPENFGA_URL.
+  openfga:
+    image: openfga/openfga:latest
+    container_name: agentguard-openfga
+    command: ["run"]
+    environment:
+      - OPENFGA_DATASTORE_ENGINE=memory
+      - OPENFGA_LOG_LEVEL=info
+    ports:
+      - "${OPENFGA_PORT:-8080}:8080"
+      - "${OPENFGA_PLAYGROUND_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Stack de observabilidad (Fase 9, ADR-0014): un solo contenedor
+  # con OTel Collector + Prometheus + Loki + Tempo + Pyroscope +
+  # Grafana. Perfil `observability`: NO arranca con `docker compose
+  # up` normal; se levanta con
+  #   docker compose --profile observability up otel-lgtm
+  # SIN VALIDAR con Docker en este entorno: al validar hay que
+  # comprobar que Grafana responde, que Prometheus recibe las
+  # metricas del contrato y que Tempo muestra trazas del gateway.
+  # CONFLICTO DE PUERTO: el playground de OpenFGA tambien usa el
+  # 3000 por defecto en el host; si ambos se levantan, cambiar uno
+  # de los dos (GRAFANA_PORT=3001 o OPENFGA_PLAYGROUND_PORT=3002).
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    container_name: agentguard-otel-lgtm
+    profiles:
+      - observability
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+      - "${OTLP_GRPC_PORT:-4317}:4317"
+      - "${OTLP_HTTP_PORT:-4318}:4318"
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    environment:
+      - OTEL_LGTM_EXPERIMENTAL_USE_OTLP_HTTP=${OTEL_LGTM_EXPERIMENTAL_USE_OTLP_HTTP:-}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Toxiproxy (Fase 9, ADR-0014): inyeccion de fallos de red para
+  # NATS, Postgres y retail-mcp. Perfil `chaos`:
+  #   docker compose --profile chaos up toxiproxy
+  # Los proxies se crean con la API (8474) segun chaos/toxiproxy.json
+  # o con chaos/toxiproxy_up.sh. Los puertos 8475-8477 son los
+  # extremos de los proxies; las apps apuntan a ellos solo durante
+  # los experimentos de caos (nunca en el camino normal).
+  # SIN VALIDAR con Docker en este entorno.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    container_name: agentguard-toxiproxy
+    profiles:
+      - chaos
+    ports:
+      - "${TOXIPROXY_API_PORT:-8474}:8474"
+      - "${TOXIPROXY_NATS_PORT:-8475}:8475"
+      - "${TOXIPROXY_POSTGRES_PORT:-8476}:8476"
+      - "${TOXIPROXY_RETAIL_PORT:-8477}:8477"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8474/proxies"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pgdata:

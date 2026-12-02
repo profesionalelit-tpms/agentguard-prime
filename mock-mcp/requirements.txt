@@ -1,0 +1,3 @@
+# Mock MCP server — dependencias fijadas (Fase 1)
+fastapi==0.165.0
+uvicorn==0.55.0
