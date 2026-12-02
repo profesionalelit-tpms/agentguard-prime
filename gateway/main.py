@@ -197,6 +197,11 @@ async def _lifespan(_app: FastAPI):
     arranque del job es tolerante: si el módulo de facturación no
     está disponible, el gateway arranca igual sin él.
     """
+    try:
+        from gateway.banner import print_banner
+    except ImportError:  # pragma: no cover - ruta alternativa (uvicorn main:app)
+        from banner import print_banner  # type: ignore[no-redef]
+    print_banner(APP_VERSION)
     _warn_fake_sandbox_on_startup()
     _start_billing_scheduler()
     try:
