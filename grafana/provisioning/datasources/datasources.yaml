@@ -1,0 +1,29 @@
+# Provisioning de datasources (Fase 9, ADR-0014).
+#
+# NOTA: grafana/otel-lgtm ya trae sus propios datasources
+# preconfigurados (Prometheus, Loki, Tempo, Pyroscope) dentro del
+# contenedor, asi que este archivo solo hace falta si Grafana corre
+# FUERA de otel-lgtm. Dentro de otel-lgtm, Prometheus se alcanza en
+# http://localhost:9090; desde fuera, en http://otel-lgtm:9090.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://otel-lgtm:9090
+    isDefault: true
+    editable: true
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://otel-lgtm:3100
+    editable: true
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://otel-lgtm:3200
+    editable: true

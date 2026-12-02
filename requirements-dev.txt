@@ -1,0 +1,11 @@
+# Dependencias solo para desarrollo y tests (Fase 7).
+#
+# Instalar con:
+#   .venv/bin/python -m pip install -r requirements-dev.txt
+#
+# Las pruebas de propiedades (tests/test_retail_saga_properties.py,
+# Hypothesis) necesitan este archivo: sin hypothesis esa parte de
+# la suite no se puede correr. El resto de la suite solo necesita
+# pytest.
+pytest==9.2.0
+hypothesis==6.170.27

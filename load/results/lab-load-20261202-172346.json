@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-12-02T17:23:46.782804+00:00",
+  "tool": "load/harness.py (httpx+asyncio, sustituto de laboratorio de k6)",
+  "environment": {
+    "sandbox": "AGENTGUARD_SANDBOX=0 (sin Docker en el laboratorio)",
+    "gateway": "http://127.0.0.1:18000",
+    "mock_mcp": "http://127.0.0.1:18081",
+    "requests_per_scenario": 100,
+    "concurrency": 5
+  },
+  "scenarios": [
+    {
+      "scenario": "direct",
+      "requests": 100,
+      "ok": 100,
+      "errors": 0,
+      "error_rate": 0.0,
+      "error_samples": [],
+      "latency_ms": {
+        "mean": 6.91,
+        "p50": 6.79,
+        "p95": 9.89,
+        "p99": 11.57,
+        "min": 3.68,
+        "max": 12.16
+      },
+      "rps": 660.6
+    },
+    {
+      "scenario": "gateway",
+      "requests": 100,
+      "ok": 100,
+      "errors": 0,
+      "error_rate": 0.0,
+      "error_samples": [],
+      "latency_ms": {
+        "mean": 327.56,
+        "p50": 320.29,
+        "p95": 374.78,
+        "p99": 416.48,
+        "min": 250.46,
+        "max": 445.08
+      },
+      "rps": 15.2
+    }
+  ],
+  "gateway_overhead_ms_p95": 364.89,
+  "slo_gateway_p95_lt_200ms": false
+}

@@ -1,0 +1,53 @@
+{
+  "generated_at": "2026-12-02T17:30:19.217483+00:00",
+  "tool": "chaos/run_chaos_lab.py (shim de laboratorio, NO Toxiproxy real)",
+  "experiments": {
+    "latency_500ms": {
+      "final_status": "completed",
+      "failed_step": null,
+      "compensations_done": [],
+      "duration_ms": 1456.6,
+      "payment_received_events": 1,
+      "compensated_events": 0,
+      "stock_arroz_before": 40,
+      "stock_arroz_after": 38,
+      "payment_attempts_tcp": 1,
+      "passed": true
+    },
+    "transient_drop_with_retry": {
+      "final_status": "completed",
+      "failed_step": null,
+      "compensations_done": [],
+      "duration_ms": 63.4,
+      "payment_received_events": 1,
+      "compensated_events": 0,
+      "stock_arroz_before": 40,
+      "stock_arroz_after": 38,
+      "tcp_connections_this_run": 2,
+      "payment_server_attempts_this_run": 1,
+      "passed": true
+    },
+    "permanent_drop_compensates": {
+      "final_status": "compensated",
+      "failed_step": "charge",
+      "compensations_done": [
+        "release_stock"
+      ],
+      "duration_ms": 157.6,
+      "payment_received_events": 0,
+      "compensated_events": 1,
+      "stock_arroz_before": 40,
+      "stock_arroz_after": 40,
+      "passed": true
+    },
+    "gateway_fail_closed": {
+      "mock_down_returns_502_fail_closed": true,
+      "mock_down_status": 502,
+      "mock_down_error_code": -32603,
+      "unregistered_tool_denied_32602": true,
+      "mock_up_echo_ok": true,
+      "passed": true
+    }
+  },
+  "all_passed": true
+}

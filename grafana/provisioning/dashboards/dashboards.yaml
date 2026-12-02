@@ -1,0 +1,17 @@
+# Provisioning de dashboards (Fase 9, ADR-0014).
+#
+# Carga todos los JSON de grafana/dashboards/ en Grafana.
+# Con otel-lgtm hay que montar este directorio en el contenedor
+# (ver docs/RUNBOOK-OBSERVABILIDAD.md); otel-lgtm no los trae
+# de serie.
+apiVersion: 1
+
+providers:
+  - name: agentguard
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: true

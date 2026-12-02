@@ -1,0 +1,164 @@
+# Reglas de alerta de Grafana (unified alerting, file provisioning).
+#
+# BORRADOR de laboratorio: las alertas quedan registradas en
+# Grafana pero NO avisan a nadie (no hay contact point configurado
+# en el laboratorio; ver grafana/alerts/README.md). En produccion,
+# anadir un contact point (email/PagerDuty/Slack) y la notification
+# policy correspondiente.
+#
+# Umbrales (justificacion en grafana/alerts/README.md):
+# - p95 del gateway > 200 ms durante 5 min -> warning
+# - tasa de denegacion > 10% durante 5 min -> warning
+# - cualquier fallo de auditoria -> critico, inmediato
+# - saga atascada (se crean pedidos pero ninguna saga avanza en 15 min)
+#
+# Supuesto VERIFICADO (Fase 9, cierre; ADR-0050): los valores
+# del label `decision` que deniegan son denied_observed,
+# denied_policy, denied_authorization, rejected_unregistered y
+# rejected_pin_mismatch (ver POLICY_DECISIONS en
+# gateway/observability/metrics.py). El regex es
+# denied.*|rejected.*: los regex de Prometheus van anclados
+# (coincidencia completa), así que el regex anterior
+# (deny|denied|reject.*|block.*) NO cazaba denied_observed,
+# denied_policy ni denied_authorization — la alerta y el
+# dashboard de denegaciones eran ciegos a las denegaciones de
+# política. Si se añade una decisión nueva que deniegue, hay
+# que ampliar este regex y el del dashboard de decisiones.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: agentguard-gateway
+    folder: AgentGuard
+    interval: 1m
+    rules:
+      - uid: ag-latency-p95
+        title: "Gateway: p95 > 200 ms durante 5 min"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: histogram_quantile(0.95, sum by (le) (rate(agentguard_gateway_request_duration_seconds_bucket[5m])))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              expression: A
+              type: threshold
+              conditions:
+                - evaluator: {params: [0.2], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              expression: B
+              type: math
+              conditions: []
+        for: 5m
+        annotations:
+          summary: "La latencia p95 del gateway supera 200 ms"
+          description: "histogram_quantile(0.95, agentguard_gateway_request_duration_seconds) > 0.2 s durante 5 min. Ver dashboard de latencia."
+        labels:
+          severity: warning
+          service: agentguard-gateway
+
+      - uid: ag-denial-rate
+        title: "Politica: tasa de denegacion > 10% durante 5 min"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: sum (rate(agentguard_policy_decisions_total{decision=~"denied.*|rejected.*"}[5m])) / sum (rate(agentguard_policy_decisions_total[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              expression: A
+              type: threshold
+              conditions:
+                - evaluator: {params: [0.1], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              expression: B
+              type: math
+              conditions: []
+        for: 5m
+        annotations:
+          summary: "La tasa de denegaciones supera el 10%"
+          description: "Puede ser un ataque, un cambio de politica roto o un tenant mal configurado. Ver dashboard de decisiones."
+        labels:
+          severity: warning
+          service: agentguard-gateway
+
+      - uid: ag-audit-failure
+        title: "Auditoria: cualquier fallo de auditoria"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: increase(agentguard_audit_failures_total[5m])
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              expression: A
+              type: threshold
+              conditions:
+                - evaluator: {params: [0], type: gt}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {params: [], type: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              expression: B
+              type: math
+              conditions: []
+        for: 0m
+        annotations:
+          summary: "Fallo de auditoria detectado"
+          description: "agentguard_audit_failures_total aumento. Un fallo de auditoria puede significar ledger corrupto o escritura perdida: verificar con el verificador de hash-chain (Fase 5) antes de seguir operando."
+        labels:
+          severity: critical
+          service: agentguard-gateway
+
+      - uid: ag-saga-stuck
+        title: "Saga: se crean pedidos pero ninguna saga avanza en 15 min"
+        condition: D
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: sum (rate(agentguard_retail_orders_total[15m]))
+          - refId: B
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: sum (rate(agentguard_saga_states_total[15m]))
+          - refId: C
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: sum (agentguard_saga_open)
+          - refId: D
+            datasourceUid: __expr__
+            model:
+              expression: "$A > 0 && $B == 0 && $C > 0"
+              type: math
+              conditions: []
+        for: 0m
+        annotations:
+          summary: "Posible saga atascada: hay pedidos nuevos pero ninguna saga avanza"
+          description: "Se crean pedidos (agentguard_retail_orders_total sube) pero ninguna saga cambia de estado en 15 min y el gauge agentguard_saga_open sigue por encima de 0: hay sagas en running que no avanzan. El orquestador puede estar caido o bloqueado (ver runbook: reanudar sagas, ADR-0039). El gauge (Fase 9, cierre; ADR-0050) es la deteccion fina: sin sagas abiertas (C == 0) no dispara, aunque no haya transiciones."
+        labels:
+          severity: critical
+          service: agentguard-retail

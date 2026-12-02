@@ -1,0 +1,28 @@
+# AgentGuard Prime — configuración de herramientas (Fase 11, CI/CD).
+#
+# Solo configuración de lint por ahora: el proyecto no usa packaging
+# (sin setup.py ni [project]); no añadir metadatos de paquete aquí
+# sin una decisión documentada en un ADR.
+
+[tool.ruff]
+# El código usa docstrings y mensajes en español y líneas largas
+# heredadas (imports, URLs, razones de xfail); 120 es el compromiso
+# entre legibilidad y no reescribir el historial. Las líneas que
+# siguen superándolo se justifican una a una con `# noqa: E501`.
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# E: errores de estilo pycodestyle. F: pyflakes (imports sin uso,
+# variables sin uso). Reglas más estrictas (W, PL, RUF...) quedan
+# fuera a propósito: 150 hallazgos con el default, casi todos ruido
+# para este código; ampliar la selección es trabajo futuro, no de
+# esta fase.
+select = ["E", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# tests/test_billing.py importa el scheduler a mitad de archivo,
+# junto a su sección ("Scheduler: sync + reconcile cada hora"):
+# es el estilo de secciones del repo, no un descuido. El import
+# a mitad de archivo no cambia el comportamiento (no hay ciclo).
+"tests/test_billing.py" = ["E402"]
