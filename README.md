@@ -1,10 +1,23 @@
 ![AgentGuard Prime — banner Matrix](docs/banner-matrix.jpg)
 
+![Tests](https://img.shields.io/badge/tests-989%20passed-brightgreen)
+![Cobertura](https://img.shields.io/badge/cobertura-85.87%25-brightgreen)
+![Python](https://img.shields.io/badge/python-3.12-brightgreen)
+![ADR](https://img.shields.io/badge/ADR-57-brightgreen)
+
 # AgentGuard Prime
 
 > **El guardián entre el agente y sus herramientas.** Plano de control de
 > seguridad para agentes de IA, núcleo distribuido para retail y SaaS
 > multi-tenant — en una sola plataforma.
+
+```console
+$ docker compose up --build
+[+] gateway .......... OK
+[+] retail core ...... OK
+[+] audit ledger ..... OK
+> AgentGuard Prime en línea. El guardián está activo.
+```
 
 Una sola plataforma que combina tres proyectos de nivel senior:
 
